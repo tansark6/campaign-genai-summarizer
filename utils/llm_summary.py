@@ -15,7 +15,10 @@ sees here was already computed and verified in data_processing.py.
 
 from pathlib import Path
 import sys
+import os
 import pandas as pd
+from dotenv import load_dotenv
+from google import genai
 
 
 def build_prompt(metrics: dict) -> str:
@@ -55,6 +58,13 @@ def build_prompt(metrics: dict) -> str:
             f"Worst-performing category: {metrics['worst_category']}, "
             f"value:cost ratio = {metrics['worst_ratio']}x"
         )
+        data_lines.append(
+            "(Note: a ratio value represents the average value returned per "
+            "single unit of cost - for example, a ratio of 10 would mean "
+            "approximately 10 units of value generated for every 1 unit of "
+            "cost spent. You may rephrase this relationship in your own "
+            "words, as long as the underlying number stays exactly the same.)"
+        )
     else:
         data_lines.append(
             f"Best-performing category: {metrics['best_category']}, "
@@ -80,15 +90,51 @@ def build_prompt(metrics: dict) -> str:
 
     # --- Part 4: Output format instructions ---
     format_instructions = (
-        "Write a 3-paragraph executive summary:\n"
+        "Write a 3-paragraph executive summary in a natural, engaging "
+        "style - as if a sharp marketing analyst is briefing their manager, "
+        "not reading out a data table. Vary your sentence structure.\n\n"
+        "Use the exact phrase \"value:cost ratio\" AT MOST ONCE in the "
+        "entire summary. Express the same idea other times in plain "
+        "language instead (e.g. \"returns nearly ₹120 for every ₹1 spent\", "
+        "\"delivers far more value relative to its cost\").\n\n"
+        "Structure:\n"
         "1. A one-sentence headline finding.\n"
-        "2. Supporting detail using the specific numbers above.\n"
-        "3. One clear, actionable recommendation.\n"
-        "Keep it under 200 words. Avoid jargon - assume the reader is a "
-        "marketing manager, not a data scientist."
+        "2. Supporting detail - focus on the best and worst performers; "
+        "you do not need to list every single category's number.\n"
+        "3. One clear, actionable recommendation.\n\n"
+        "Keep it under 180 words. Avoid jargon - assume the reader is a "
+        "marketing manager, not a data scientist.\n\n"
+        "Example of the TONE to aim for (style only - these are made-up "
+        "placeholder numbers, do not reuse them): \"Referral marketing is "
+        "quietly outperforming every other acquisition channel, delivering "
+        "dramatically more value for the money spent than channels like "
+        "Paid Search or Social, which barely break even on cost.\""
     )
 
     return "\n\n".join([persona, constraints, data_section, format_instructions])
+
+
+def generate_summary(prompt: str, api_key: str = None, model: str = "gemini-2.5-flash") -> str:
+    """Sends the prompt to Gemini and returns the generated summary text.
+
+    Loads GEMINI_API_KEY from the project's .env file automatically if
+    no api_key is passed directly - this is how app.py will call it.
+    """
+    if api_key is None:
+        load_dotenv()
+        api_key = os.getenv("GEMINI_API_KEY")
+    if not api_key:
+        raise ValueError(
+            "No Gemini API key found. Create a .env file in the project "
+            "root (not inside utils/) with a line: GEMINI_API_KEY=your_key_here"
+        )
+
+    client = genai.Client(api_key=api_key)
+    response = client.models.generate_content(
+        model=model,
+        contents=prompt,
+    )
+    return response.text
 
 
 # ----------------------------------------------------------------
@@ -108,4 +154,12 @@ if __name__ == "__main__":
     prompt = build_prompt(metrics)
     print("=== GENERATED PROMPT ===\n")
     print(prompt)
-    print(f"\n=== Prompt length: {len(prompt)} characters ===")
+    print(f"\n=== Prompt length: {len(prompt)} characters ===\n")
+
+    print("=== ATTEMPTING LIVE GEMINI API CALL ===")
+    try:
+        summary = generate_summary(prompt)
+        print("\nGenerated summary:\n")
+        print(summary)
+    except ValueError as e:
+        print(f"\nSkipped: {e}")
