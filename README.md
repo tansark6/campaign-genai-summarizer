@@ -4,7 +4,7 @@
 Marketing analysts spend significant time each month manually writing performance reports for leadership — translating raw channel/campaign numbers into a clear, readable narrative. This project automates that specific task: it takes campaign performance data and generates a polished, plain-English executive summary using a large language model, while guaranteeing every number in the output is verifiably correct.
 
 ## Live Demo
-**[Add your live Streamlit Cloud URL here]**
+**[https://campaign-genai-summarizer-tansark.streamlit.app/]**
 
 Upload any campaign CSV with a category, value, and (optionally) cost column, or use the bundled example dataset to see it work immediately.
 
