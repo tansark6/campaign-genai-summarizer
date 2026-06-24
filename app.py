@@ -95,6 +95,12 @@ if st.button("Generate Report", type="primary"):
     with st.spinner("Computing verified metrics..."):
         metrics = compute_verified_metrics(df, category_col, value_col, cost_col)
 
+    if metrics["rows_dropped_missing_category"] > 0:
+        st.info(
+            f"Note: {metrics['rows_dropped_missing_category']} row(s) were excluded "
+            "because they had a missing category value."
+        )
+
     with st.spinner("Generating AI summary..."):
         prompt = build_prompt(metrics)
         try:

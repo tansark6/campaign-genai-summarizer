@@ -41,9 +41,40 @@ def suggest_column_mapping(df: pd.DataFrame) -> dict:
     return {"category_col": category_col, "value_col": value_col, "cost_col": cost_col}
 
 
+def clean_numeric_column(series: pd.Series) -> pd.Series:
+    """Cleans a column that may contain currency-formatted strings
+    (e.g. '$5,001.22', 'Rs 1,234') into proper floats. Strips
+    everything except digits, decimal points, and minus signs.
+    Leaves already-numeric columns untouched."""
+    if pd.api.types.is_numeric_dtype(series):
+        return series
+    cleaned = series.astype(str).str.replace(r"[^\d.\-]", "", regex=True)
+    return pd.to_numeric(cleaned, errors="coerce")
+
+
+def clean_category_column(series: pd.Series) -> pd.Series:
+    """Normalizes category text - strips stray whitespace and fixes
+    inconsistent capitalization (e.g. 'organic search', ' Organic Search ',
+    'Organic search' all become 'Organic Search') so they group together
+    correctly instead of being treated as separate categories."""
+    return series.astype(str).str.strip().str.title()
+
+
 def compute_verified_metrics(df: pd.DataFrame, category_col: str, value_col: str, cost_col: str = None) -> dict:
     """Computes the verified, LLM-safe metrics dictionary.
     Every number here is calculated by pandas - never by the LLM."""
+
+    df = df.copy()
+
+    # Drop rows with a missing category - they can't be grouped anywhere
+    rows_before = len(df)
+    df = df.dropna(subset=[category_col])
+    rows_dropped = rows_before - len(df)
+
+    df[category_col] = clean_category_column(df[category_col])
+    df[value_col] = clean_numeric_column(df[value_col])
+    if cost_col:
+        df[cost_col] = clean_numeric_column(df[cost_col])
 
     is_aggregated = df[category_col].is_unique
 
@@ -79,6 +110,7 @@ def compute_verified_metrics(df: pd.DataFrame, category_col: str, value_col: str
     metrics = {
         "total_categories": int(len(summary)),
         "total_records": int(df.shape[0]),
+        "rows_dropped_missing_category": int(rows_dropped),
         "best_category": str(best["category"]),
         "best_avg_value": round(float(best["avg_value"]), 2),
         "worst_category": str(worst["category"]),
