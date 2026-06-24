@@ -115,7 +115,7 @@ if st.button("Generate Report", type="primary"):
     validation_result = validate_summary(summary, metrics)
 
     st.subheader("Executive Summary")
-    st.write(summary)
+    st.markdown(summary.replace("$", "\\$"))
 
     if validation_result["all_numbers_verified"]:
         st.success("All numbers in this summary were verified against the source data.")
