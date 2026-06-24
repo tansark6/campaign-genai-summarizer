@@ -16,6 +16,7 @@ sees here was already computed and verified in data_processing.py.
 from pathlib import Path
 import sys
 import os
+import time
 import pandas as pd
 from dotenv import load_dotenv
 from google import genai
@@ -114,11 +115,19 @@ def build_prompt(metrics: dict) -> str:
     return "\n\n".join([persona, constraints, data_section, format_instructions])
 
 
-def generate_summary(prompt: str, api_key: str = None, model: str = "gemini-2.5-flash") -> str:
+def generate_summary(prompt: str, api_key: str = None, model: str = "gemini-2.5-flash", max_retries: int = 4) -> str:
     """Sends the prompt to Gemini and returns the generated summary text.
 
     Loads GEMINI_API_KEY from the project's .env file automatically if
-    no api_key is passed directly - this is how app.py will call it.
+    no api_key is passed directly - this is how app.py calls it.
+
+    Automatically retries on transient errors (503 'high demand', 429
+    rate limit) with exponential backoff (2s, 4s, 8s) before giving up -
+    these are temporary server-side conditions, not real failures. Note:
+    Google's own SDK already retries internally before raising this
+    error to us at all, so by the time we see it, it has already failed
+    multiple times - these outer retries are a second, longer-spaced
+    layer on top of that for genuinely sustained overload periods.
     """
     if api_key is None:
         load_dotenv()
@@ -130,11 +139,23 @@ def generate_summary(prompt: str, api_key: str = None, model: str = "gemini-2.5-
         )
 
     client = genai.Client(api_key=api_key)
-    response = client.models.generate_content(
-        model=model,
-        contents=prompt,
-    )
-    return response.text
+
+    last_error = None
+    for attempt in range(max_retries):
+        try:
+            response = client.models.generate_content(model=model, contents=prompt)
+            return response.text
+        except Exception as e:
+            last_error = e
+            error_str = str(e)
+            is_transient = "503" in error_str or "UNAVAILABLE" in error_str or "429" in error_str
+            if is_transient and attempt < max_retries - 1:
+                wait_time = 2 ** (attempt + 1)  # 2s, then 4s, then 8s
+                time.sleep(wait_time)
+                continue
+            raise
+
+    raise last_error
 
 
 # ----------------------------------------------------------------
